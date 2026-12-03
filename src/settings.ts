@@ -1,4 +1,11 @@
-import { App, PluginSettingTab, Setting } from 'obsidian';
+import {
+	App,
+	ColorComponent,
+	PluginSettingTab,
+	SettingDefinition,
+	SettingDefinitionItem,
+	SettingGroupItem,
+} from 'obsidian';
 import type GraphNoteHighlightingPlugin from './main';
 import type { OpenScope } from './tabs';
 import type { NodeRole } from './types';
@@ -202,6 +209,8 @@ const ROLE_KEYS = {
 	},
 } as const satisfies Record<NodeRole, Record<string, keyof Settings>>;
 
+type Predicate = () => boolean;
+
 export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 	constructor(
 		app: App,
@@ -210,13 +219,24 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 		super(app, plugin);
 	}
 
-	private async set<K extends keyof Settings>(key: K, value: Settings[K], redraw = false, saveSoon = false) {
-		this.plugin.settings[key] = value;
-		await this.plugin.saveSettings(saveSoon);
-		if (redraw) this.display();
-	}
-
+	/** Rows drawn by hand that must follow a toggle elsewhere on the page. */
+	private syncers = new Set<() => void>();
 	private stepEl: HTMLElement | null = null;
+
+	/**
+	 * Store a changed value and apply it. Sliders fire on every step of a drag, so
+	 * numbers are written to disk once the drag stops. A changed toggle can show,
+	 * hide or disable other rows, so those are re-evaluated.
+	 */
+	async setControlValue(key: string, value: unknown): Promise<void> {
+		(this.plugin.settings as unknown as Record<string, unknown>)[key] = value;
+		await this.plugin.saveSettings(typeof value === 'number');
+		if (typeof value === 'boolean') {
+			this.syncers.forEach((sync) => sync());
+			this.refreshDomState();
+		}
+		if (key === 'maxHops' || key === 'minConnectedBrightness') this.updateStep();
+	}
 
 	/** Show how much brightness each hop removes, and the brightness at each hop. */
 	private updateStep() {
@@ -227,220 +247,207 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 		this.stepEl.setText(`Each hop removes ${step.toFixed(2)} brightness: ${levels.join(' → ')}.`);
 	}
 
-	private slider(
-		el: HTMLElement,
-		name: string,
-		desc: string,
-		key: KeysOfType<number>,
-		after?: () => void,
-	) {
-		const { min, max, step } = NUMBER_LIMITS[key];
-		new Setting(el)
-			.setName(name)
-			.setDesc(desc)
-			.addSlider((s) =>
-				s
-					.setLimits(min, max, step)
-					.setValue(this.plugin.settings[key])
-					.onChange(async (v) => {
-						// Sliders fire on every step of a drag; write to disk once it stops.
-						await this.set(key, v, false, true);
-						after?.();
-					}),
-			);
+	private slider(name: string, desc: string, key: KeysOfType<number>, visible?: Predicate): SettingDefinition {
+		return { name, desc, visible, control: { type: 'slider', key, ...NUMBER_LIMITS[key] } };
 	}
 
-	private toggle(el: HTMLElement, name: string, desc: string, key: KeysOfType<boolean>) {
-		new Setting(el)
-			.setName(name)
-			.setDesc(desc)
-			.addToggle((t) => t.setValue(this.plugin.settings[key]).onChange(async (v) => this.set(key, v)));
+	private toggle(name: string, desc: string, key: KeysOfType<boolean>, visible?: Predicate): SettingDefinition {
+		return { name, desc, visible, control: { type: 'toggle', key } };
 	}
 
 	/**
 	 * A toggle with a colour picker beside it; the picker is disabled while the toggle
-	 * is off, or while `pickerOff` is true.
+	 * is off, or while `pickerOff` is true. Two controls on one row have no declarative
+	 * form, so this row is drawn by hand.
 	 */
 	private toggledColor(
-		el: HTMLElement,
 		name: string,
 		desc: string,
 		toggleKey: KeysOfType<boolean>,
 		colorKey: KeysOfType<string>,
-		pickerOff = false,
-	) {
+		visible: Predicate,
+		pickerOff: Predicate = () => false,
+	): SettingDefinition {
 		const s = this.plugin.settings;
-		new Setting(el)
-			.setName(name)
-			.setDesc(desc)
-			.addColorPicker((c) =>
-				c
-					.setValue(s[colorKey])
-					.setDisabled(!s[toggleKey] || pickerOff)
-					.onChange(async (v) => this.set(colorKey, v)),
-			)
-			.addToggle((t) =>
-				// Redraw so the colour picker (and any ring sliders) follow the toggle.
-				t.setValue(s[toggleKey]).onChange(async (v) => this.set(toggleKey, v, true)),
-			);
-	}
-
-	/** Colour, size and ring rows for one kind of highlighted note. */
-	private roleRows(el: HTMLElement, role: NodeRole, noteDesc: string) {
-		const k = ROLE_KEYS[role];
-		this.toggledColor(
-			el,
-			'Colour',
-			`Recolour ${noteDesc}. Off keeps the colour group colour.`,
-			k.recolor,
-			k.color,
-		);
-		this.slider(el, 'Size', 'Node size multiplier.', k.size);
-		this.toggle(
-			el,
-			'Scale text to node size',
-			`Grow the names of ${noteDesc} by the same multiplier as the node. Off leaves the text at Obsidian's size.`,
-			k.scaleText,
-		);
-		const s = this.plugin.settings;
-		this.toggledColor(el, 'Ring', `Draw a ring around ${noteDesc}.`, k.ring, k.ringColor, s[k.ringMatch]);
-		if (s[k.ring]) {
-			new Setting(el)
-				.setName('Match note colour')
-				.setDesc("Colour the ring the same as the note's dot instead of the colour picked above.")
-				.addToggle((t) =>
-					// Redraw so the ring colour picker follows the toggle.
-					t.setValue(s[k.ringMatch]).onChange(async (v) => this.set(k.ringMatch, v, true)),
-				);
-			this.slider(el, 'Ring width', 'Thickness of the ring, in pixels.', k.ringWidth);
-			this.slider(el, 'Ring gap', 'Space between the note and its ring, in pixels.', k.ringGap);
-		}
-	}
-
-	display(): void {
-		const el = this.containerEl;
-		el.empty();
-
-		this.toggle(el, 'Global graph', 'Apply to the global graph view.', 'applyToGlobalGraph');
-		this.toggle(el, 'Local graph', 'Apply to local graph views.', 'applyToLocalGraph');
-		this.toggle(
-			el,
-			'Include tags',
-			'When the graph shows tags, light up tags on the active and open notes, and the notes that share them. Off leaves tags faded.',
-			'includeTags',
-		);
-		this.toggle(
-			el,
-			'Highlight tab on hover',
-			"While the pointer is over a note in the graph, tint every visible tab that holds it with a faint wash of the note's colour (or its ring colour, or white).",
-			'highlightTabOnHover',
-		);
-
-		new Setting(el).setName('Active note').setHeading();
-		new Setting(el)
-			.setName('Highlight active note')
-			.setDesc(
-				'Style the note you are editing and light up the notes around it. Off treats it like any other open note, and connected notes are not highlighted.',
-			)
-			.addToggle((t) =>
-				// Redraw so the active-note settings below follow the toggle.
-				t.setValue(this.plugin.settings.highlightActive).onChange(async (v) => this.set('highlightActive', v, true)),
-			);
-		if (this.plugin.settings.highlightActive) {
-			this.roleRows(el, 'active', 'the note you are editing');
-		}
-
-		new Setting(el).setName('Connected notes').setHeading();
-		new Setting(el)
-			.setName('Highlight connected notes')
-			.setDesc(
-				'Style the notes linked to the active note. Their links blend from the colour at one end to the other (the ring colour, or the dot colour where there is no ring).',
-			)
-			.addToggle((t) =>
-				// Redraw so the connected-note settings below follow the toggle.
-				t
-					.setValue(this.plugin.settings.highlightConnected)
-					.onChange(async (v) => this.set('highlightConnected', v, true)),
-			);
-		if (this.plugin.settings.highlightConnected) {
-			this.roleRows(el, 'connected', 'notes linked to the active note');
-			this.toggle(
-				el,
-				'Always display node names',
-				'Show the names of notes linked to the active note at every zoom level.',
-				'connectedShowNames',
-			);
-		}
-
-		new Setting(el).setName('Open notes').setHeading();
-		new Setting(el)
-			.setName('Highlight open notes')
-			.setDesc(
-				'Style the other open notes and light up the notes around them. Off leaves them as Obsidian draws them.',
-			)
-			.addToggle((t) =>
-				// Redraw so the open-note settings below follow the toggle.
-				t.setValue(this.plugin.settings.highlightOpen).onChange(async (v) => this.set('highlightOpen', v, true)),
-			);
-		if (this.plugin.settings.highlightOpen) this.openRows(el);
-
-		this.fadingSection(el);
-	}
-
-	private openRows(el: HTMLElement) {
-		this.roleRows(el, 'open', 'open notes');
-		new Setting(el)
-			.setName('Count as open')
-			.setDesc('Which other notes count as open. Notes showing in other panes always count.')
-			.addDropdown((d) =>
-				d
-					.addOptions({
-						split: 'Tabs in the active split',
-						all: 'All tabs',
+		return {
+			name,
+			desc,
+			visible,
+			render: (setting) => {
+				let picker: ColorComponent | undefined;
+				setting
+					.setName(name)
+					.setDesc(desc)
+					.addColorPicker((c) => {
+						picker = c.setValue(s[colorKey]).onChange((v) => void this.setControlValue(colorKey, v));
 					})
-					.setValue(this.plugin.settings.openScope)
-					.onChange(async (v) => this.set('openScope', v as OpenScope)),
-			);
-		this.slider(
-			el,
-			'Reach',
-			'How strongly an open note lights up its neighbours, relative to the active note.',
-			'openWeight',
-		);
-		this.toggle(
-			el,
-			'Include sidebars',
-			'Count notes in the sidebars as open notes. With tabs in the active split, the sidebar must be expanded.',
-			'includeSidebars',
-		);
-		this.toggle(el, 'Always display node names', 'Show the names of open notes at every zoom level.', 'openShowNames');
+					.addToggle((t) => t.setValue(s[toggleKey]).onChange((v) => void this.setControlValue(toggleKey, v)));
+				const sync = () => {
+					picker?.setDisabled(!s[toggleKey] || pickerOff());
+				};
+				sync();
+				this.syncers.add(sync);
+				return () => {
+					this.syncers.delete(sync);
+				};
+			},
+		};
 	}
 
-	private fadingSection(el: HTMLElement) {
-		new Setting(el).setName('Fading').setHeading();
-		this.slider(
-			el,
-			'Maximum hops',
-			'How many links away from an open note are lit up. Notes further away drop to the minimum opacity.',
-			'maxHops',
-			() => this.updateStep(),
-		);
-		this.slider(
-			el,
-			'Minimum brightness for connected notes',
-			'Brightness of notes at the last lit hop. Brightness falls in even steps from the open note down to this.',
-			'minConnectedBrightness',
-			() => this.updateStep(),
-		);
-		this.stepEl = new Setting(el).setName('Step per hop').descEl;
-		this.updateStep();
-		this.slider(
-			el,
-			'Minimum opacity',
-			'Opacity of notes no open note reaches. Keeps them faintly visible.',
-			'minOpacity',
-		);
-		this.toggle(el, 'Fade labels', 'Fade note titles along with their nodes.', 'dimLabels');
-		this.toggle(el, 'Fade links', 'Fade links to match the fainter of their two notes.', 'dimLinks');
+	/** Colour, size and ring rows for one kind of highlighted note, shown while `on` is true. */
+	private roleRows(role: NodeRole, noteDesc: string, on: Predicate): SettingGroupItem[] {
+		const s = this.plugin.settings;
+		const k = ROLE_KEYS[role];
+		const ringOn = () => on() && s[k.ring];
+		return [
+			this.toggledColor('Colour', `Recolour ${noteDesc}. Off keeps the colour group colour.`, k.recolor, k.color, on),
+			this.slider('Size', 'Node size multiplier.', k.size, on),
+			this.toggle(
+				'Scale text to node size',
+				`Grow the names of ${noteDesc} by the same multiplier as the node. Off leaves the text at Obsidian's size.`,
+				k.scaleText,
+				on,
+			),
+			this.toggledColor('Ring', `Draw a ring around ${noteDesc}.`, k.ring, k.ringColor, on, () => s[k.ringMatch]),
+			this.toggle(
+				'Match note colour',
+				"Colour the ring the same as the note's dot instead of the colour picked above.",
+				k.ringMatch,
+				ringOn,
+			),
+			this.slider('Ring width', 'Thickness of the ring, in pixels.', k.ringWidth, ringOn),
+			this.slider('Ring gap', 'Space between the note and its ring, in pixels.', k.ringGap, ringOn),
+		];
+	}
+
+	getSettingDefinitions(): SettingDefinitionItem[] {
+		const s = this.plugin.settings;
+		const activeOn = () => s.highlightActive;
+		const connectedOn = () => s.highlightConnected;
+		const openOn = () => s.highlightOpen;
+		return [
+			{
+				type: 'group',
+				items: [
+					this.toggle('Global graph', 'Apply to the global graph view.', 'applyToGlobalGraph'),
+					this.toggle('Local graph', 'Apply to local graph views.', 'applyToLocalGraph'),
+					this.toggle(
+						'Include tags',
+						'When the graph shows tags, light up tags on the active and open notes, and the notes that share them. Off leaves tags faded.',
+						'includeTags',
+					),
+					this.toggle(
+						'Highlight tab on hover',
+						"While the pointer is over a note in the graph, tint every visible tab that holds it with a faint wash of the note's colour (or its ring colour, or white).",
+						'highlightTabOnHover',
+					),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Active note',
+				items: [
+					this.toggle(
+						'Highlight active note',
+						'Style the note you are editing and light up the notes around it. Off treats it like any other open note, and connected notes are not highlighted.',
+						'highlightActive',
+					),
+					...this.roleRows('active', 'the note you are editing', activeOn),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Connected notes',
+				items: [
+					this.toggle(
+						'Highlight connected notes',
+						'Style the notes linked to the active note. Their links blend from the colour at one end to the other (the ring colour, or the dot colour where there is no ring).',
+						'highlightConnected',
+					),
+					...this.roleRows('connected', 'notes linked to the active note', connectedOn),
+					this.toggle(
+						'Always display node names',
+						'Show the names of notes linked to the active note at every zoom level.',
+						'connectedShowNames',
+						connectedOn,
+					),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Open notes',
+				items: [
+					this.toggle(
+						'Highlight open notes',
+						'Style the other open notes and light up the notes around them. Off leaves them as Obsidian draws them.',
+						'highlightOpen',
+					),
+					...this.roleRows('open', 'open notes', openOn),
+					{
+						name: 'Count as open',
+						desc: 'Which other notes count as open. Notes showing in other panes always count.',
+						visible: openOn,
+						control: {
+							type: 'dropdown',
+							key: 'openScope',
+							options: { split: 'Tabs in the active split', all: 'All tabs' },
+						},
+					},
+					this.slider(
+						'Reach',
+						'How strongly an open note lights up its neighbours, relative to the active note.',
+						'openWeight',
+						openOn,
+					),
+					this.toggle(
+						'Include sidebars',
+						'Count notes in the sidebars as open notes. With tabs in the active split, the sidebar must be expanded.',
+						'includeSidebars',
+						openOn,
+					),
+					this.toggle(
+						'Always display node names',
+						'Show the names of open notes at every zoom level.',
+						'openShowNames',
+						openOn,
+					),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Fading',
+				items: [
+					this.slider(
+						'Maximum hops',
+						'How many links away from an open note are lit up. Notes further away drop to the minimum opacity.',
+						'maxHops',
+					),
+					this.slider(
+						'Minimum brightness for connected notes',
+						'Brightness of notes at the last lit hop. Brightness falls in even steps from the open note down to this.',
+						'minConnectedBrightness',
+					),
+					{
+						name: 'Step per hop',
+						searchable: false,
+						render: (setting) => {
+							setting.setName('Step per hop');
+							this.stepEl = setting.descEl;
+							this.updateStep();
+							return () => {
+								if (this.stepEl === setting.descEl) this.stepEl = null;
+							};
+						},
+					},
+					this.slider(
+						'Minimum opacity',
+						'Opacity of notes no open note reaches. Keeps them faintly visible.',
+						'minOpacity',
+					),
+					this.toggle('Fade labels', 'Fade note titles along with their nodes.', 'dimLabels'),
+					this.toggle('Fade links', 'Fade links to match the fainter of their two notes.', 'dimLinks'),
+				],
+			},
+		];
 	}
 }
