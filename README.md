@@ -6,7 +6,7 @@ An Obsidian plugin that shows your open notes on the graph view, and fades the r
 
 - **Active note** — the note you're editing is recoloured (or keeps its colour group colour), enlarged, and ringed. It stays highlighted when you click into the graph itself.
 - **Open notes** — notes showing in other panes (selected tabs in other splits, popout windows, and optionally the sidebars) get their own colour, size and ring. Background tabs count too: either those in the active note's split (the default), or all of them.
-- **Fade by distance** — every open note lights up the notes around it, losing brightness with each link. Light from several open notes adds up, so a note linked to two open notes is brighter than one linked to only one of them. Every note keeps a minimum opacity, so the whole graph stays faintly visible.
+- **Fade by distance** — every open note lights up the notes around it, losing brightness with each link. Light from several open notes adds up, so a note linked to two open notes is brighter than one linked to only one of them. Every note keeps a minimum opacity, so the whole graph stays faintly visible. Fading can be turned off, leaving only the highlighted notes styled.
 - Distance is measured over the links the graph is actually drawing, so graph filters apply and unlinked mentions are ignored.
 - With no notes open, the graph is drawn exactly as Obsidian draws it.
 - **Click to switch** — clicking a note in the graph that is already open in a tab switches to that tab instead of opening the note again. Modifier clicks (such as Cmd-click to open in a new tab) and tag clicks work as normal.
@@ -36,6 +36,7 @@ Notes that aren't open keep their colour-group colour; only their opacity change
 | Open note ring: colour (or match the note colour) / width / gap | off (white, 1 px, 2 px) |
 | Open note reach (relative to the active note) | 0.8 |
 | Count as open: tabs in the active split / all tabs (notes showing in other panes always count) | tabs in the active split |
+| Fade the rest of the graph (off: every note stays at full opacity; highlighted notes are still styled) | on |
 | Maximum hops: how many links away from an open note are lit up | 3 |
 | Minimum brightness for connected notes: brightness at the last lit hop, reached in even steps (step per hop is shown) | 0.25 |
 | Minimum opacity | 0.1 |

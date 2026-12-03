@@ -4,6 +4,7 @@ import {
 	PluginSettingTab,
 	SettingDefinition,
 	SettingDefinitionItem,
+	SettingDefinitionPage,
 	SettingGroupItem,
 } from 'obsidian';
 import type GraphNoteHighlightingPlugin from './main';
@@ -54,6 +55,7 @@ export interface GraphNoteHighlightingSettings {
 	includeSidebars: boolean;
 	openShowNames: boolean;
 
+	fadeGraph: boolean;
 	maxHops: number;
 	minConnectedBrightness: number;
 	minOpacity: number;
@@ -105,6 +107,7 @@ export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
 	includeSidebars: true,
 	openShowNames: false,
 
+	fadeGraph: true,
 	maxHops: 3,
 	minConnectedBrightness: 0.25,
 	minOpacity: 0.1,
@@ -235,6 +238,8 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 			this.syncers.forEach((sync) => sync());
 			this.refreshDomState();
 		}
+		if (key === 'highlightActive' || key === 'highlightConnected' || key === 'highlightOpen' || key === 'fadeGraph')
+			this.update();
 		if (key === 'maxHops' || key === 'minConnectedBrightness') this.updateStep();
 	}
 
@@ -320,14 +325,154 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 		];
 	}
 
+	/**
+	 * A section on its own sub-page, opened from a row on the main page. Where the
+	 * section has an on/off toggle, the row shows whether it is on.
+	 */
+	private page(name: string, desc: string, items: SettingGroupItem[], on?: Predicate): SettingDefinitionPage {
+		return {
+			type: 'page',
+			name,
+			desc,
+			displayValue: on && (() => (on() ? 'On' : 'Off')),
+			items: [{ type: 'group', items }],
+		};
+	}
+
 	getSettingDefinitions(): SettingDefinitionItem[] {
 		const s = this.plugin.settings;
 		const activeOn = () => s.highlightActive;
 		const connectedOn = () => s.highlightConnected;
 		const openOn = () => s.highlightOpen;
+		const fadeOn = () => s.fadeGraph;
 		return [
 			{
 				type: 'group',
+				heading: 'Highlighting',
+				items: [
+					this.page(
+						'Active note',
+						'How the note you are editing is drawn.',
+						[
+							this.toggle(
+								'Highlight active note',
+								'Style the note you are editing and light up the notes around it. Off treats it like any other open note, and connected notes are not highlighted.',
+								'highlightActive',
+							),
+							...this.roleRows('active', 'the note you are editing', activeOn),
+						],
+						activeOn,
+					),
+					this.page(
+						'Connected notes',
+						'How notes linked to the active note are drawn.',
+						[
+							this.toggle(
+								'Highlight connected notes',
+								'Style the notes linked to the active note. Their links blend from the colour at one end to the other (the ring colour, or the dot colour where there is no ring).',
+								'highlightConnected',
+							),
+							...this.roleRows('connected', 'notes linked to the active note', connectedOn),
+							this.toggle(
+								'Always display node names',
+								'Show the names of notes linked to the active note at every zoom level.',
+								'connectedShowNames',
+								connectedOn,
+							),
+						],
+						connectedOn,
+					),
+					this.page(
+						'Open notes',
+						'How the other open notes are drawn, and which notes count as open.',
+						[
+							this.toggle(
+								'Highlight open notes',
+								'Style the other open notes and light up the notes around them. Off leaves them as Obsidian draws them.',
+								'highlightOpen',
+							),
+							...this.roleRows('open', 'open notes', openOn),
+							{
+								name: 'Count as open',
+								desc: 'Which other notes count as open. Notes showing in other panes always count.',
+								visible: openOn,
+								control: {
+									type: 'dropdown',
+									key: 'openScope',
+									options: { split: 'Tabs in the active split', all: 'All tabs' },
+								},
+							},
+							this.slider(
+								'Reach',
+								'How strongly an open note lights up its neighbours, relative to the active note.',
+								'openWeight',
+								openOn,
+							),
+							this.toggle(
+								'Include sidebars',
+								'Count notes in the sidebars as open notes. With tabs in the active split, the sidebar must be expanded.',
+								'includeSidebars',
+								openOn,
+							),
+							this.toggle(
+								'Always display node names',
+								'Show the names of open notes at every zoom level.',
+								'openShowNames',
+								openOn,
+							),
+						],
+						openOn,
+					),
+					this.page(
+						'Fading',
+						'How quickly highlighting fades with distance, and how faint the rest of the graph gets.',
+						[
+							this.toggle(
+								'Fade the rest of the graph',
+								'Fade each note by how far it is from an open note. Off keeps every note at full opacity; open, active and connected notes are still styled.',
+								'fadeGraph',
+							),
+							this.slider(
+								'Maximum hops',
+								'How many links away from an open note are lit up. Notes further away drop to the minimum opacity.',
+								'maxHops',
+								fadeOn,
+							),
+							this.slider(
+								'Minimum brightness for connected notes',
+								'Brightness of notes at the last lit hop. Brightness falls in even steps from the open note down to this.',
+								'minConnectedBrightness',
+								fadeOn,
+							),
+							{
+								name: 'Step per hop',
+								visible: fadeOn,
+								searchable: false,
+								render: (setting) => {
+									setting.setName('Step per hop');
+									this.stepEl = setting.descEl;
+									this.updateStep();
+									return () => {
+										if (this.stepEl === setting.descEl) this.stepEl = null;
+									};
+								},
+							},
+							this.slider(
+								'Minimum opacity',
+								'Opacity of notes no open note reaches. Keeps them faintly visible.',
+								'minOpacity',
+								fadeOn,
+							),
+							this.toggle('Fade labels', 'Fade note titles along with their nodes.', 'dimLabels', fadeOn),
+							this.toggle('Fade links', 'Fade links to match the fainter of their two notes.', 'dimLinks', fadeOn),
+						],
+						fadeOn,
+					),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'General settings',
 				items: [
 					this.toggle('Global graph', 'Apply to the global graph view.', 'applyToGlobalGraph'),
 					this.toggle('Local graph', 'Apply to local graph views.', 'applyToLocalGraph'),
@@ -341,111 +486,6 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 						"While the pointer is over a note in the graph, tint every visible tab that holds it with a faint wash of the note's colour (or its ring colour, or white).",
 						'highlightTabOnHover',
 					),
-				],
-			},
-			{
-				type: 'group',
-				heading: 'Active note',
-				items: [
-					this.toggle(
-						'Highlight active note',
-						'Style the note you are editing and light up the notes around it. Off treats it like any other open note, and connected notes are not highlighted.',
-						'highlightActive',
-					),
-					...this.roleRows('active', 'the note you are editing', activeOn),
-				],
-			},
-			{
-				type: 'group',
-				heading: 'Connected notes',
-				items: [
-					this.toggle(
-						'Highlight connected notes',
-						'Style the notes linked to the active note. Their links blend from the colour at one end to the other (the ring colour, or the dot colour where there is no ring).',
-						'highlightConnected',
-					),
-					...this.roleRows('connected', 'notes linked to the active note', connectedOn),
-					this.toggle(
-						'Always display node names',
-						'Show the names of notes linked to the active note at every zoom level.',
-						'connectedShowNames',
-						connectedOn,
-					),
-				],
-			},
-			{
-				type: 'group',
-				heading: 'Open notes',
-				items: [
-					this.toggle(
-						'Highlight open notes',
-						'Style the other open notes and light up the notes around them. Off leaves them as Obsidian draws them.',
-						'highlightOpen',
-					),
-					...this.roleRows('open', 'open notes', openOn),
-					{
-						name: 'Count as open',
-						desc: 'Which other notes count as open. Notes showing in other panes always count.',
-						visible: openOn,
-						control: {
-							type: 'dropdown',
-							key: 'openScope',
-							options: { split: 'Tabs in the active split', all: 'All tabs' },
-						},
-					},
-					this.slider(
-						'Reach',
-						'How strongly an open note lights up its neighbours, relative to the active note.',
-						'openWeight',
-						openOn,
-					),
-					this.toggle(
-						'Include sidebars',
-						'Count notes in the sidebars as open notes. With tabs in the active split, the sidebar must be expanded.',
-						'includeSidebars',
-						openOn,
-					),
-					this.toggle(
-						'Always display node names',
-						'Show the names of open notes at every zoom level.',
-						'openShowNames',
-						openOn,
-					),
-				],
-			},
-			{
-				type: 'group',
-				heading: 'Fading',
-				items: [
-					this.slider(
-						'Maximum hops',
-						'How many links away from an open note are lit up. Notes further away drop to the minimum opacity.',
-						'maxHops',
-					),
-					this.slider(
-						'Minimum brightness for connected notes',
-						'Brightness of notes at the last lit hop. Brightness falls in even steps from the open note down to this.',
-						'minConnectedBrightness',
-					),
-					{
-						name: 'Step per hop',
-						searchable: false,
-						render: (setting) => {
-							setting.setName('Step per hop');
-							this.stepEl = setting.descEl;
-							this.updateStep();
-							return () => {
-								if (this.stepEl === setting.descEl) this.stepEl = null;
-							};
-						},
-					},
-					this.slider(
-						'Minimum opacity',
-						'Opacity of notes no open note reaches. Keeps them faintly visible.',
-						'minOpacity',
-					),
-					this.toggle('Fade labels', 'Fade note titles along with their nodes.', 'dimLabels'),
-					this.toggle('Fade links', 'Fade links to match the fainter of their two notes.', 'dimLinks'),
 				],
 			},
 		];

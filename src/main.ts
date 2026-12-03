@@ -257,7 +257,8 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 				computeState(renderer, seeds, {
 					maxHops: this.settings.maxHops,
 					minConnectedBrightness: this.settings.minConnectedBrightness,
-					minOpacity: this.settings.minOpacity,
+					// With fading off, no note drops below full opacity, so nodes, labels and links stay as drawn.
+					minOpacity: this.settings.fadeGraph ? this.settings.minOpacity : 1,
 					highlightConnected: this.settings.highlightConnected,
 					connectedShowNames: this.settings.connectedShowNames,
 					openShowNames: this.settings.openShowNames,
