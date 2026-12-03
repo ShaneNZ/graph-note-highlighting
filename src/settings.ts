@@ -7,6 +7,7 @@ export interface GraphNoteHighlightingSettings {
 	applyToGlobalGraph: boolean;
 	applyToLocalGraph: boolean;
 	includeTags: boolean;
+	highlightTabOnHover: boolean;
 
 	highlightActive: boolean;
 	recolorActive: boolean;
@@ -57,6 +58,7 @@ export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
 	applyToGlobalGraph: true,
 	applyToLocalGraph: true,
 	includeTags: true,
+	highlightTabOnHover: true,
 
 	highlightActive: true,
 	recolorActive: false,
@@ -326,6 +328,12 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 			'Include tags',
 			'When the graph shows tags, light up tags on the active and open notes, and the notes that share them. Off leaves tags faded.',
 			'includeTags',
+		);
+		this.toggle(
+			el,
+			'Highlight tab on hover',
+			"While the pointer is over a note in the graph, tint every visible tab that holds it with a faint wash of the note's colour (or its ring colour, or white).",
+			'highlightTabOnHover',
 		);
 
 		new Setting(el).setName('Active note').setHeading();

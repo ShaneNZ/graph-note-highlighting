@@ -1,0 +1,9 @@
+/*
+ * A tab whose note is under the pointer in a graph view: a faint wash of the note's
+ * colour over the tab's own background. A background image layers over whatever
+ * background colour the theme gives the tab, active or not, instead of replacing it.
+ */
+.workspace-tab-header.graph-note-highlighting-tab-hover {
+	--graph-note-highlighting-tab-wash: color-mix(in srgb, var(--graph-note-highlighting-tab-hover, #ffffff) 12%, transparent);
+	background-image: linear-gradient(var(--graph-note-highlighting-tab-wash), var(--graph-note-highlighting-tab-wash));
+}

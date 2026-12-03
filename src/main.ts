@@ -7,7 +7,7 @@ import {
 	sanitizeSettings,
 	type GraphNoteHighlightingSettings,
 } from './settings';
-import { collectSeeds, findOpenLeaf, isAttached, isFileLeaf } from './tabs';
+import { collectSeeds, findOpenLeaf, isAttached, isFileLeaf, leafFilePath } from './tabs';
 import type { GraphRenderer } from './types';
 
 function hexToRgb(hex: string): number {
@@ -59,6 +59,9 @@ function migrateConnectedKeys(data: Record<string, unknown>): boolean {
 	return changed;
 }
 
+/** Core sidebar panels that show the active note's file without being a tab for it. */
+const LINKED_PANELS = new Set(['backlink', 'outgoing-link', 'outline', 'file-properties']);
+
 export default class GraphNoteHighlightingPlugin extends Plugin {
 	settings: GraphNoteHighlightingSettings = { ...DEFAULT_SETTINGS };
 	private patcher!: GraphPatcher;
@@ -66,6 +69,9 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 	private lastFileLeaf: WorkspaceLeaf | null = null;
 	// Weak, so a closed graph's renderer can be garbage collected.
 	private clickRestores = new WeakMap<GraphRenderer, () => void>();
+	private hoverRestores = new WeakMap<GraphRenderer, () => void>();
+	/** Tab headers tinted for the note under the pointer. */
+	private hoverTabs: HTMLElement[] = [];
 
 	async onload() {
 		await this.loadSettings();
@@ -106,6 +112,8 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 			.map((leaf) => this.renderer(leaf))
 			.filter((r): r is GraphRenderer => r !== null);
 		for (const renderer of renderers) this.clickRestores.get(renderer)?.();
+		for (const renderer of renderers) this.hoverRestores.get(renderer)?.();
+		this.clearTabHover();
 		this.patcher.uninstall();
 		for (const renderer of renderers) renderer.changed();
 	}
@@ -221,6 +229,7 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 		for (const renderer of live) {
 			this.patcher.ensurePatched(renderer);
 			this.patchClicks(renderer);
+			this.patchHover(renderer);
 			this.restyle(renderer);
 		}
 	}
@@ -287,5 +296,69 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 		this.clickRestores.set(renderer, () => {
 			if (target.onNodeClick === wrapped) target.onNodeClick = orig;
 		});
+	}
+
+	/**
+	 * While the pointer is over a note in the graph, tint every visible tab that
+	 * holds it. The hover handlers are bound copies on each renderer, so they are
+	 * wrapped per renderer, like the click handler.
+	 */
+	private patchHover(renderer: GraphRenderer) {
+		if (this.hoverRestores.has(renderer)) return;
+		const target = renderer as unknown as {
+			onNodeHover?: (evt: unknown, id: string, type: string) => void;
+			onNodeUnhover?: () => void;
+		};
+		const origHover = target.onNodeHover;
+		const origUnhover = target.onNodeUnhover;
+		if (typeof origHover !== 'function' || typeof origUnhover !== 'function') return;
+		const hover = (evt: unknown, id: string, type: string) => {
+			this.clearTabHover();
+			if (this.settings.highlightTabOnHover && type !== 'tag') this.showTabHover(renderer, id);
+			origHover(evt, id, type);
+		};
+		const unhover = () => {
+			this.clearTabHover();
+			origUnhover();
+		};
+		target.onNodeHover = hover;
+		target.onNodeUnhover = unhover;
+		this.hoverRestores.set(renderer, () => {
+			if (target.onNodeHover === hover) target.onNodeHover = origHover;
+			if (target.onNodeUnhover === unhover) target.onNodeUnhover = origUnhover;
+		});
+	}
+
+	/**
+	 * Tint colour for a hovered note: its own colour if its section recolours it,
+	 * else its ring colour, else white.
+	 */
+	private tabHoverColour(renderer: GraphRenderer, id: string): string {
+		const role = this.patcher.states.get(renderer)?.roles.get(id);
+		const rgb = (role && (this.style.recolor[role] ?? this.style.ring[role]?.rgb)) ?? 0xffffff;
+		return '#' + rgb.toString(16).padStart(6, '0');
+	}
+
+	private showTabHover(renderer: GraphRenderer, id: string) {
+		const colour = this.tabHoverColour(renderer, id);
+		this.app.workspace.iterateAllLeaves((leaf) => {
+			if (leafFilePath(this.app, leaf) !== id) return;
+			// Panels that follow the active note (backlinks, outline…) show it but don't hold it.
+			if (LINKED_PANELS.has(leaf.view.getViewType())) return;
+			const header = (leaf as unknown as { tabHeaderEl?: HTMLElement }).tabHeaderEl;
+			// Skip tabs whose header can't be seen, such as those in a collapsed sidebar.
+			if (!header?.isShown()) return;
+			header.addClass('graph-note-highlighting-tab-hover');
+			header.setCssProps({ '--graph-note-highlighting-tab-hover': colour });
+			this.hoverTabs.push(header);
+		});
+	}
+
+	private clearTabHover() {
+		for (const header of this.hoverTabs) {
+			header.removeClass('graph-note-highlighting-tab-hover');
+			header.style.removeProperty('--graph-note-highlighting-tab-hover');
+		}
+		this.hoverTabs = [];
 	}
 }

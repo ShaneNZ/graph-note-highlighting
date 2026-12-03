@@ -10,6 +10,7 @@ An Obsidian plugin that shows your open notes on the graph view, and fades the r
 - Distance is measured over the links the graph is actually drawing, so graph filters apply and unlinked mentions are ignored.
 - With no notes open, the graph is drawn exactly as Obsidian draws it.
 - **Click to switch** — clicking a note in the graph that is already open in a tab switches to that tab instead of opening the note again. Modifier clicks (such as Cmd-click to open in a new tab) and tag clicks work as normal.
+- **Hover to find the tab** — while the pointer is over a note in the graph, every visible tab that holds it gets a faint tint of the note's colour (or its ring colour, or white). Tabs in a collapsed sidebar are skipped.
 - Works in the global graph and in local graphs.
 
 Notes that aren't open keep their colour-group colour; only their opacity changes.
@@ -19,6 +20,7 @@ Notes that aren't open keep their colour-group colour; only their opacity change
 | Setting | Default |
 |---|---|
 | Include tags: when the graph shows tags, light up tags on the active and open notes, and the notes that share them | on |
+| Highlight tab on hover: tint the tabs that hold the note under the pointer | on |
 | Highlight active note (off: the active note is treated as an open note, or left alone when open notes are off) | on |
 | Active note colour (or keep its colour group colour) / size | kept, 1× |
 | Active note: scale text to node size (grow the name by the size multiplier; off keeps Obsidian's text size) | on |
