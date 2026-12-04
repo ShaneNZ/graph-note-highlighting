@@ -66,13 +66,13 @@ export interface GraphNoteHighlightingSettings {
 export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
 	applyToGlobalGraph: true,
 	applyToLocalGraph: true,
-	includeTags: true,
+	includeTags: false,
 	highlightTabOnHover: true,
 
 	highlightActive: true,
-	recolorActive: false,
+	recolorActive: true,
 	activeColor: '#ffffff',
-	activeSize: 1,
+	activeSize: 1.5,
 	activeScaleText: true,
 	activeRing: true,
 	activeRingColor: '#ffffff',
@@ -80,7 +80,7 @@ export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
 	activeRingWidth: 2,
 	activeRingGap: 3,
 
-	highlightConnected: false,
+	highlightConnected: true,
 	connectedShowNames: true,
 	recolorConnected: false,
 	connectedColor: '#ffffff',
@@ -89,28 +89,28 @@ export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
 	connectedRing: true,
 	connectedRingColor: '#ffffff',
 	connectedRingMatch: false,
-	connectedRingWidth: 1,
-	connectedRingGap: 2,
+	connectedRingWidth: 2,
+	connectedRingGap: 3,
 
 	highlightOpen: true,
-	recolorOpen: true,
+	recolorOpen: false,
 	openColor: '#ffffff',
 	openSize: 1,
 	openScaleText: false,
-	openRing: false,
+	openRing: true,
 	openRingColor: '#ffffff',
 	openRingMatch: false,
 	openRingWidth: 1,
 	openRingGap: 2,
 	openWeight: 0.8,
-	openScope: 'split',
+	openScope: 'all',
 	includeSidebars: true,
 	openShowNames: false,
 
 	fadeGraph: true,
-	maxHops: 3,
-	minConnectedBrightness: 0.25,
-	minOpacity: 0.1,
+	maxHops: 2,
+	minConnectedBrightness: 0.75,
+	minOpacity: 0.15,
 	dimLabels: true,
 	dimLinks: true,
 };
@@ -305,7 +305,7 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 		const k = ROLE_KEYS[role];
 		const ringOn = () => on() && s[k.ring];
 		return [
-			this.toggledColor('Colour', `Recolour ${noteDesc}. Off keeps the colour group colour.`, k.recolor, k.color, on),
+			this.toggledColor('Colour', `Recolour ${noteDesc}. Off keeps the configured Obsidian graph colour.`, k.recolor, k.color, on),
 			this.slider('Size', 'Node size multiplier.', k.size, on),
 			this.toggle(
 				'Scale text to node size',
@@ -348,15 +348,15 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 		return [
 			{
 				type: 'group',
-				heading: 'Highlighting',
+				heading: 'Highlighting from tabs',
 				items: [
 					this.page(
 						'Active note',
-						'How the note you are editing is drawn.',
+						'Highlight the active note (the note that you are currently editing)',
 						[
 							this.toggle(
 								'Highlight active note',
-								'Style the note you are editing and light up the notes around it. Off treats it like any other open note, and connected notes are not highlighted.',
+								'Highlight the note you are editing. Off treats it like any other open note.',
 								'highlightActive',
 							),
 							...this.roleRows('active', 'the note you are editing', activeOn),
@@ -365,11 +365,11 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 					),
 					this.page(
 						'Connected notes',
-						'How notes linked to the active note are drawn.',
+						'Highlight the notes that are connected to the active note (outgoing links)',
 						[
 							this.toggle(
 								'Highlight connected notes',
-								'Style the notes linked to the active note. Their links blend from the colour at one end to the other (the ring colour, or the dot colour where there is no ring).',
+								'Highlight the notes linked to the active note (outgoing links)',
 								'highlightConnected',
 							),
 							...this.roleRows('connected', 'notes linked to the active note', connectedOn),
@@ -384,17 +384,17 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 					),
 					this.page(
 						'Open notes',
-						'How the other open notes are drawn, and which notes count as open.',
+						'Highlight notes that are currently open in Obsidian',
 						[
 							this.toggle(
 								'Highlight open notes',
-								'Style the other open notes and light up the notes around them. Off leaves them as Obsidian draws them.',
+								'Highlight all open notes.',
 								'highlightOpen',
 							),
 							...this.roleRows('open', 'open notes', openOn),
 							{
 								name: 'Count as open',
-								desc: 'Which other notes count as open. Notes showing in other panes always count.',
+								desc: 'Which tabs count as open notes. Notes showing in other panes always count.',
 								visible: openOn,
 								control: {
 									type: 'dropdown',
@@ -424,8 +424,8 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 						openOn,
 					),
 					this.page(
-						'Fading',
-						'How quickly highlighting fades with distance, and how faint the rest of the graph gets.',
+						'Other notes',
+						'How other notes are displayed relative to their distance from the open notes.',
 						[
 							this.toggle(
 								'Fade the rest of the graph',
@@ -474,16 +474,16 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 				type: 'group',
 				heading: 'General settings',
 				items: [
-					this.toggle('Global graph', 'Apply to the global graph view.', 'applyToGlobalGraph'),
-					this.toggle('Local graph', 'Apply to local graph views.', 'applyToLocalGraph'),
+					this.toggle('Highlight Global graph', 'Apply highlighting to the global graph view.', 'applyToGlobalGraph'),
+					this.toggle('Local graph', 'Apply highlighting to local graph views.', 'applyToLocalGraph'),
 					this.toggle(
 						'Include tags',
-						'When the graph shows tags, light up tags on the active and open notes, and the notes that share them. Off leaves tags faded.',
+						'When the graph includes tags, include them in the highlighting and linking to active and open notes (otherwise treat tags as other notes).',
 						'includeTags',
 					),
 					this.toggle(
 						'Highlight tab on hover',
-						"While the pointer is over a note in the graph, tint every visible tab that holds it with a faint wash of the note's colour (or its ring colour, or white).",
+						'While the pointer is over a note in the graph, highlight any tabs that have the note open.',
 						'highlightTabOnHover',
 					),
 				],
