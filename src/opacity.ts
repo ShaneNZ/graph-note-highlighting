@@ -15,8 +15,14 @@ export interface OpacityOptions {
 	/** Brightness at the last lit hop; it falls in even steps from 1 down to this. */
 	minConnectedBrightness: number;
 	minOpacity: number;
-	/** Highlight the notes linked to the active note. */
+	/** The note being edited, whether or not it is highlighted itself. */
+	activePath: string | null;
+	/** Whether the active note is highlighted. Links to connected notes are only highlighted when it is. */
+	highlightActive: boolean;
+	/** Highlight the notes linked to the active note, independently of the active note setting. */
 	highlightConnected: boolean;
+	/** Whether tag nodes count as connected notes (when the graph shows tags). */
+	includeTags: boolean;
 	/** Always show the names of notes linked to the active note (only while they are highlighted). */
 	connectedShowNames: boolean;
 	/** Always show the names of open notes. */
@@ -98,20 +104,23 @@ export function computeState(renderer: GraphRenderer, seeds: Seed[], opts: Opaci
 		for (const [id, role] of tabRoles) if (role === 'open') labelled.add(id);
 	}
 
-	// Notes one link from the active note. They are highlighted unless open in a tab themselves.
-	const active = seeds.find((s) => s.role === 'active' && renderer.nodeLookup[s.path]);
-	const connectedTo = opts.highlightConnected && active ? active.path : null;
+	// Notes one link from the active note. They are highlighted unless open in a tab themselves,
+	// whether or not the active note is highlighted.
+	const activePath =
+		opts.highlightConnected && opts.activePath && renderer.nodeLookup[opts.activePath] ? opts.activePath : null;
 	const connected = new Set<string>();
-	if (active) {
-		const node = renderer.nodeLookup[active.path]!;
+	if (activePath) {
+		const node = renderer.nodeLookup[activePath]!;
 		for (const id of [...Object.keys(node.forward), ...Object.keys(node.reverse)]) {
-			if (id === active.path || !renderer.nodeLookup[id]) continue;
-			if (!active.includeTags && isTag(renderer, id)) continue;
-			if (connectedTo) connected.add(id);
-			if (connectedTo && opts.connectedShowNames) labelled.add(id);
-			if (connectedTo && !roles.has(id)) roles.set(id, 'connected');
+			if (id === activePath || !renderer.nodeLookup[id]) continue;
+			if (!opts.includeTags && isTag(renderer, id)) continue;
+			connected.add(id);
+			if (opts.connectedShowNames) labelled.add(id);
+			if (!roles.has(id)) roles.set(id, 'connected');
 		}
 	}
+	// The links between them are highlighted only while the active note is highlighted too.
+	const connectedTo = activePath && opts.highlightActive ? activePath : null;
 
 	const alpha = new Map<string, number>();
 	for (const [id, dark] of darkness) alpha.set(id, 1 - dark);

@@ -108,7 +108,7 @@ export interface GraphState {
 	alpha: Map<string, number>;
 	/** Nodes that are open in a tab, or linked to the active note. */
 	roles: Map<string, NodeRole>;
-	/** The active note's id when its links are highlighted, otherwise null. */
+	/** The active note's id when its links are highlighted (active and connected notes both on), otherwise null. */
 	connectedTo: string | null;
 	/** The active note's neighbours whose links are highlighted (tags left out when tags are excluded). */
 	connected: Set<string>;

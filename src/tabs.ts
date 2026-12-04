@@ -105,6 +105,12 @@ function counts(app: App, leaf: WorkspaceLeaf, active: WorkspaceLeaf | null, opt
 	}
 }
 
+/** Path of the note being edited, whether or not it is highlighted. */
+export function activeNotePath(app: App, lastFileLeaf: WorkspaceLeaf | null): string | null {
+	const leaf = activeLeaf(app, lastFileLeaf);
+	return leaf ? leafFilePath(app, leaf) : null;
+}
+
 /**
  * The note being edited (active) plus the other open notes that count as
  * open under the chosen scope.

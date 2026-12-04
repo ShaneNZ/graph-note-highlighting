@@ -7,7 +7,7 @@ import {
 	sanitizeSettings,
 	type GraphNoteHighlightingSettings,
 } from './settings';
-import { collectSeeds, findOpenLeaf, isAttached, isFileLeaf, leafFilePath } from './tabs';
+import { activeNotePath, collectSeeds, findOpenLeaf, isAttached, isFileLeaf, leafFilePath } from './tabs';
 import type { GraphRenderer } from './types';
 
 function hexToRgb(hex: string): number {
@@ -250,8 +250,9 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 					this.lastFileLeaf,
 				)
 			: [];
-		// With no open notes there is nothing to highlight, so leave the graph as Obsidian draws it.
-		if (seeds.length > 0) {
+		const activePath = this.applies(renderer) ? activeNotePath(this.app, this.lastFileLeaf) : null;
+		// With no open notes and no connected notes there is nothing to highlight, so leave the graph as Obsidian draws it.
+		if (seeds.length > 0 || (this.settings.highlightConnected && activePath)) {
 			this.patcher.states.set(
 				renderer,
 				computeState(renderer, seeds, {
@@ -259,7 +260,10 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 					minConnectedBrightness: this.settings.minConnectedBrightness,
 					// With fading off, no note drops below full opacity, so nodes, labels and links stay as drawn.
 					minOpacity: this.settings.fadeGraph ? this.settings.minOpacity : 1,
+					activePath,
+					highlightActive: this.settings.highlightActive,
 					highlightConnected: this.settings.highlightConnected,
+					includeTags: this.settings.includeTags,
 					connectedShowNames: this.settings.connectedShowNames,
 					openShowNames: this.settings.openShowNames,
 				}),
