@@ -4,7 +4,7 @@ Instructions for coding agents working in this repo: the Graph Note Highlighting
 
 ## Git workflow
 
-- Never commit or push to `main`, except release commits (see Releases). Every other change goes through a pull request.
+- Never commit or push to `main`. Every change goes through a pull request, releases included (see Releases).
 - Start every change on a new branch from an up-to-date `main`:
   ```
   git checkout main && git pull
@@ -54,14 +54,28 @@ The plugin patches undocumented Obsidian graph internals (PixiJS node, link and 
 
 ## Releases
 
-Releases are cut directly on `main`; this is the only exception to the no-commits-to-`main` rule. A release commit changes version numbers only. Anything else goes through a PR first.
+Every release is cut from a `chore/release-<version>` branch and merged through a PR like any other change. A release branch changes version numbers only. Anything else goes through its own PR first.
 
-Releases are built by `.github/workflows/release.yml` when a tag is pushed. Tags are the bare version (`0.9.0`, no `v` prefix; `.npmrc` sets this).
+Releases are built by `.github/workflows/release.yml` when a tag is pushed. Tags are the bare version (`0.9.0`, no `v` prefix; `.npmrc` sets this). The workflow refuses a tag that doesn't match the version in `manifest.json` and `package.json`, or that points at a commit not on `main`.
 
 1. Check out an up-to-date `main` with a clean working tree, and run the checks under "Before pushing".
 2. If the release needs a newer Obsidian, raise `minAppVersion` in `manifest.json` in a PR before releasing.
-3. Run `npm version <patch|minor|major> -m "Release %s"`. This updates `package.json`, `package-lock.json`, `manifest.json` and `versions.json`, commits them as `Release <version>`, and tags the commit.
-4. Push the commit and the tag: `git push origin main <version>`.
+3. Create the release branch and bump the version without tagging:
+   ```
+   git checkout -b chore/release-<version>
+   npm version <version> --no-git-tag-version
+   git add package.json package-lock.json manifest.json versions.json
+   git commit -m "chore(release): <version>"
+   ```
+   `npm version` updates `package.json` and `package-lock.json`, and the `version` script updates `manifest.json` and `versions.json`.
+4. Push the branch and open a PR titled `chore(release): <version>`. Wait for CI, then squash merge.
+5. Tag the merged commit on `main`. Tag after the merge, because the squash merge creates a new commit:
+   ```
+   git checkout main && git pull
+   git tag <version>
+   git push origin <version>
+   ```
+6. The workflow creates a draft GitHub release with `main.js`, `manifest.json` and `styles.css`. Review it and publish.
 
 ## Size of changes
 
