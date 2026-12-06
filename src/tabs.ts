@@ -4,10 +4,10 @@ import type { Seed } from './opacity';
 export const GRAPH_VIEW_TYPES = ['graph', 'localgraph'];
 
 /**
- * Which notes count as open, besides the active one. Notes showing in other
- * panes always count; on top of those:
- * - split: background tabs in the active note's tab group
- * - all: every background tab
+ * Which notes count as open, besides the active one:
+ * - split: tabs in the active note's tab group, plus notes showing in an expanded sidebar
+ *   (when sidebars are included). Other splits and popout windows don't count.
+ * - all: every tab
  */
 export type OpenScope = 'split' | 'all';
 
@@ -96,10 +96,13 @@ function activeLeaf(app: App, lastFileLeaf: WorkspaceLeaf | null): WorkspaceLeaf
 
 /** Whether a non-active leaf's note counts as open under the chosen scope. */
 function counts(app: App, leaf: WorkspaceLeaf, active: WorkspaceLeaf | null, opts: TabOptions): boolean {
-	if (isShowing(app, leaf, opts.includeSidebars)) return true;
 	switch (opts.scope) {
-		case 'split':
-			return !!active && parentOf(leaf) === parentOf(active);
+		case 'split': {
+			if (active && parentOf(leaf) === parentOf(active)) return true;
+			const root = leaf.getRoot();
+			const inSidebar = root === app.workspace.leftSplit || root === app.workspace.rightSplit;
+			return inSidebar && isShowing(app, leaf, opts.includeSidebars);
+		}
 		case 'all':
 			return sidebarAllowed(app, leaf, opts.includeSidebars);
 	}
