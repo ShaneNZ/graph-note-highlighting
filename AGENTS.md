@@ -56,7 +56,7 @@ The plugin patches undocumented Obsidian graph internals (PixiJS node, link and 
 
 Every release is cut from a `chore/release-<version>` branch and merged through a PR like any other change. A release branch changes version numbers only. Anything else goes through its own PR first.
 
-Releases are built by `.github/workflows/release.yml` when a tag is pushed. Tags are the bare version (`0.9.0`, no `v` prefix; `.npmrc` sets this).
+Releases are built by `.github/workflows/release.yml` when a tag is pushed. Tags are the bare version (`0.9.0`, no `v` prefix; `.npmrc` sets this). The workflow refuses a tag that doesn't match the version in `manifest.json` and `package.json`, or that points at a commit not on `main`.
 
 1. Check out an up-to-date `main` with a clean working tree, and run the checks under "Before pushing".
 2. If the release needs a newer Obsidian, raise `minAppVersion` in `manifest.json` in a PR before releasing.
