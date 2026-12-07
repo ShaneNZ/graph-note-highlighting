@@ -12,6 +12,9 @@ An Obsidian plugin that shows your open notes on the graph view, and fades the r
 - **Click to switch** — clicking a note in the graph that is already open in a tab switches to that tab instead of opening the note again. Modifier clicks (such as Cmd-click to open in a new tab) and tag clicks work as normal.
 - **Hover to find the tab** — while the pointer is over a note in the graph, every visible tab that holds it gets a faint tint of the note's colour (or its ring colour, or white). Tabs in a collapsed sidebar are skipped.
 - Works in the global graph and in local graphs.
+- **Hover in the file explorer and search** — while the pointer is over a note in the file explorer or the search results, that note lights up in every open graph, with Obsidian's own hover ring. The rest of the graph doesn't change, and notes linked to it are not highlighted. Over a folder, every note and attachment inside it lights up (subfolders included), and optionally its notes' tags; again the rest of the graph doesn't change. The active note, open notes, connected notes and the links between the active and connected notes keep their usual strength and colour whatever is hovered, here or in the graph. Desktop only.
+- **Search results on the graph** — while the search panel is on screen and has results, every matching note is shown at full strength in every open graph. The rest of the graph fades to the minimum opacity, without the fading that spreads out from the active, connected and open notes; those notes stay at full strength. Hovering a result lifts that note. It follows the search as you type, and stops when the panel is hidden or the search is cleared.
+- **Sync global graph to local graphs** — copy the global graph's search term, filters, colour groups, display and forces settings (each can be switched off) to local graphs, either automatically whenever they change and whenever a local graph opens, or only when you run the **Sync global graph settings to local graphs** command.
 
 Notes that aren't open keep their colour-group colour; only their opacity changes.
 
@@ -43,6 +46,15 @@ Notes that aren't open keep their colour-group colour; only their opacity change
 | Count notes in the sidebars | on |
 | Open notes: always display node names (at every zoom level) | off |
 | Fade labels / fade links | on |
+| Highlight on file hover (file explorer) | on |
+| Highlight on search result hover | on |
+| Highlight on folder hover (notes and attachments in the folder and its subfolders) | on |
+| Highlight tags on folder hover (needs Tags on in the graph's filters) | on |
+| Show note names on folder hover (at every zoom level) | off |
+| Highlight search results (while the search panel is on screen) | on |
+| Sync global graph to local graphs: manual (command only) / automatic | manual |
+| Sync search term / filters / groups | on |
+| Sync display / forces | off |
 
 To turn the plugin off, disable it under Community plugins.
 
