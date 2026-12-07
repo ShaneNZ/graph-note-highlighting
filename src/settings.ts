@@ -8,6 +8,7 @@ import {
 	SettingGroupItem,
 } from 'obsidian';
 import type GraphNoteHighlightingPlugin from './main';
+import type { SyncMode } from './sync';
 import type { OpenScope } from './tabs';
 import type { NodeRole } from './types';
 
@@ -61,6 +62,20 @@ export interface GraphNoteHighlightingSettings {
 	minOpacity: number;
 	dimLabels: boolean;
 	dimLinks: boolean;
+
+	hoverFile: boolean;
+	hoverSearch: boolean;
+	hoverFolder: boolean;
+	hoverFolderTags: boolean;
+	hoverFolderShowNames: boolean;
+	highlightSearchResults: boolean;
+
+	syncMode: SyncMode;
+	syncSearch: boolean;
+	syncFilters: boolean;
+	syncGroups: boolean;
+	syncDisplay: boolean;
+	syncForces: boolean;
 }
 
 export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
@@ -113,6 +128,20 @@ export const DEFAULT_SETTINGS: GraphNoteHighlightingSettings = {
 	minOpacity: 0.15,
 	dimLabels: true,
 	dimLinks: true,
+
+	hoverFile: true,
+	hoverSearch: true,
+	hoverFolder: true,
+	hoverFolderTags: true,
+	hoverFolderShowNames: false,
+	highlightSearchResults: true,
+
+	syncMode: 'manual',
+	syncSearch: true,
+	syncFilters: true,
+	syncGroups: true,
+	syncDisplay: false,
+	syncForces: false,
 };
 
 type Settings = GraphNoteHighlightingSettings;
@@ -148,6 +177,7 @@ const NUMBER_LIMITS: Record<KeysOfType<number>, Limits> = {
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 const OPEN_SCOPES: readonly string[] = ['split', 'all'] satisfies OpenScope[];
+const SYNC_MODES: readonly string[] = ['manual', 'auto'] satisfies SyncMode[];
 
 /**
  * Settings from saved data, keeping only known keys with values of the right type
@@ -166,7 +196,12 @@ export function sanitizeSettings(data: Record<string, unknown>): Settings {
 			const clamped = Math.min(max, Math.max(min, value));
 			out[key] = step >= 1 ? Math.round(clamped) : clamped;
 		} else if (typeof value === 'string') {
-			const valid = key === 'openScope' ? OPEN_SCOPES.includes(value) : HEX_COLOR.test(value);
+			const valid =
+				key === 'openScope'
+					? OPEN_SCOPES.includes(value)
+					: key === 'syncMode'
+						? SYNC_MODES.includes(value)
+						: HEX_COLOR.test(value);
 			if (valid) out[key] = value;
 		} else {
 			out[key] = value;
@@ -345,7 +380,8 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 		const connectedOn = () => s.highlightConnected;
 		const openOn = () => s.highlightOpen;
 		const fadeOn = () => s.fadeGraph;
-		return [
+		const folderOn = () => s.hoverFolder;
+				return [
 			{
 				type: 'group',
 				heading: 'Highlighting from tabs',
@@ -486,6 +522,60 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 						'While the pointer is over a note in the graph, highlight any tabs that have the note open.',
 						'highlightTabOnHover',
 					),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'File explorer and search',
+				items: [
+					this.toggle(
+						'Highlight on file hover',
+						'While the pointer is over a note in the file explorer, highlight that note in every open graph. The rest of the graph doesn\'t change.',
+						'hoverFile',
+					),
+					this.toggle(
+						'Highlight on search result hover',
+						'Do the same for notes in the search results.',
+						'hoverSearch',
+					),
+					this.toggle(
+						'Highlight on folder hover',
+						'While the pointer is over a folder, highlight every note and attachment inside it, including those in its subfolders. The rest of the graph doesn\'t change.',
+						'hoverFolder',
+					),
+					this.toggle(
+						'Highlight tags on folder hover',
+						"Also highlight the tags used by the folder's notes. Needs Tags turned on in the graph's filters.",
+						'hoverFolderTags',
+						folderOn,
+					),
+					this.toggle(
+						'Show note names on folder hover',
+						"Show the names of the folder's notes at every zoom level while the folder is highlighted.",
+						'hoverFolderShowNames',
+						folderOn,
+					),
+					this.toggle(
+						'Highlight search results',
+						'While the search panel is on screen and has results, show every matching note at full strength in every open graph. The rest of the graph fades to the minimum opacity, without the fading that spreads out from the active, connected and open notes. Those notes stay at full strength. Hovering a result lifts that note.',
+						'highlightSearchResults',
+					),
+				],
+			},
+			{
+				type: 'group',
+				heading: 'Sync global graph to local graphs',
+				items: [
+					{
+						name: 'Sync',
+						desc: 'Automatic copies the global graph settings below to every local graph whenever they change and whenever a local graph opens. Manual only copies them when you run the "Sync global graph settings to local graphs" command, which works in either mode.',
+						control: { type: 'dropdown', key: 'syncMode', options: { manual: 'Manual', auto: 'Automatic' } },
+					},
+					this.toggle('Search term', "Copy the global graph's search filter.", 'syncSearch'),
+					this.toggle('Filters', 'Copy the Tags, Attachments and Existing files only filters.', 'syncFilters'),
+					this.toggle('Groups', 'Copy the colour groups.', 'syncGroups'),
+					this.toggle('Display', 'Copy arrows, text fade threshold, node size and link thickness.', 'syncDisplay'),
+					this.toggle('Forces', 'Copy the centre, repel and link forces, and link distance.', 'syncForces'),
 				],
 			},
 		];
