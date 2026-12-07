@@ -1,3 +1,4 @@
+import type { HoverHighlight } from './hover';
 import type { GraphRenderer, GraphState, NodeRole, TabRole } from './types';
 
 export interface Seed {
@@ -127,6 +128,44 @@ export function computeState(renderer: GraphRenderer, seeds: Seed[], opts: Opaci
 	for (const id of roles.keys()) alpha.set(id, 1); // highlighted notes are always fully visible
 
 	return { alpha, roles, connectedTo, connected, labelled, minOpacity: opts.minOpacity };
+}
+
+/**
+ * The state while a note or folder is hovered in the file explorer or search: the hovered
+ * nodes at full strength, and the rest of the graph exactly as it was.
+ */
+export function withLift(base: GraphState | undefined, hover: HoverHighlight, minOpacity: number): GraphState {
+	const alpha = new Map(base?.alpha ?? []);
+	for (const id of hover.ids) alpha.set(id, 1);
+	return {
+		roles: base?.roles ?? new Map<string, NodeRole>(),
+		connectedTo: base?.connectedTo ?? null,
+		connected: base?.connected ?? new Set<string>(),
+		labelled: new Set([...(base?.labelled ?? []), ...hover.labelled]),
+		minOpacity: base?.minOpacity ?? minOpacity,
+		alpha,
+		calmHover: true,
+	};
+}
+
+/**
+ * The state while the search panel shows results: every result at full strength, and
+ * everything else at the usual minimum. The fading that spreads out from the active,
+ * connected and open notes is left out; those notes themselves stay at full strength
+ * and keep their rings. `minOpacity` is the usual minimum, used when nothing else is highlighted.
+ */
+export function withBoost(base: GraphState | undefined, ids: Set<string>, minOpacity: number): GraphState {
+	const alpha = new Map<string, number>();
+	for (const id of base?.roles.keys() ?? []) alpha.set(id, 1);
+	for (const id of ids) alpha.set(id, 1);
+	return {
+		roles: base?.roles ?? new Map<string, NodeRole>(),
+		connectedTo: base?.connectedTo ?? null,
+		connected: base?.connected ?? new Set<string>(),
+		labelled: base?.labelled ?? new Set<string>(),
+		minOpacity: base?.minOpacity ?? minOpacity,
+		alpha,
+	};
 }
 
 /** Final opacity for a node: its brightness, never below the minimum opacity. */
