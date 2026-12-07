@@ -450,15 +450,10 @@ export class GraphPatcher {
 			function (this: GraphNode, ...args: unknown[]) {
 				const state = self.states.get(this.renderer);
 				const hovered = state ? isHovered(this) : false;
-				const role = state?.roles.get(this.id);
-				// The active, open and connected notes keep their colour and strength whatever is
-				// hovered, in the graph, the file explorer or search.
-				const steady = !!role || !!state?.calmHover;
-				// Obsidian paints a hovered note in its highlight colour and fades notes away from it.
-				// While the plugin is highlighting, hover only lifts opacity, so ask for the colour as
-				// if not hovered. Steady notes are asked for as if nothing were hovered at all.
+				// Obsidian paints a hovered note in its highlight colour. While the plugin is
+				// highlighting, hover only lifts opacity, so ask for the colour as if not hovered.
 				const r = this.renderer as unknown as { highlightNode: unknown; dragNode: unknown };
-				const saved = hovered || steady ? [r.highlightNode, r.dragNode] : null;
+				const saved = hovered ? [r.highlightNode, r.dragNode] : null;
 				if (saved) r.highlightNode = r.dragNode = null;
 				let color: GraphNode['getFillColor'] extends () => infer C ? C : never;
 				try {
@@ -467,6 +462,7 @@ export class GraphPatcher {
 					if (saved) [r.highlightNode, r.dragNode] = saved;
 				}
 				if (!state) return color;
+				const role = state.roles.get(this.id);
 				const rgb = (role && self.getStyle().recolor[role]) ?? color.rgb;
 				return { rgb, a: hovered ? color.a : color.a * nodeOpacity(state, this.id) };
 			},
@@ -494,20 +490,9 @@ export class GraphPatcher {
 
 		this.around(proto, 'render', (orig) =>
 			function (this: GraphNode, ...args: unknown[]) {
+				const result = orig.apply(this, args);
 				const state = self.states.get(this.renderer);
 				const hovered = isHovered(this);
-				// Obsidian fades notes away from a hovered one as it draws them. The active, open and
-				// connected notes are drawn as if nothing were hovered, so they keep their strength.
-				const steady = !hovered && (!!state?.roles.get(this.id) || !!state?.calmHover);
-				const r = this.renderer as unknown as { highlightNode: unknown; dragNode: unknown };
-				const savedHover = steady ? [r.highlightNode, r.dragNode] : null;
-				if (savedHover) r.highlightNode = r.dragNode = null;
-				let result: unknown;
-				try {
-					result = orig.apply(this, args);
-				} finally {
-					if (savedHover) [r.highlightNode, r.dragNode] = savedHover;
-				}
 				if (state && (hovered || state.labelled.has(this.id))) showLabel(this);
 				if (state && this.text && self.getStyle().dimLabels && !hovered) {
 					this.text.alpha *= nodeOpacity(state, this.id);
@@ -553,6 +538,18 @@ export class GraphPatcher {
 					self.linkBase.delete(this);
 				}
 				const state = self.states.get(this.renderer);
+				// Obsidian colours links to a hovered note in its highlight colour. While the plugin
+				// is highlighting, hover only changes opacity, so hand it the plain line colour.
+				const colors = this.renderer.colors as unknown as Record<string, unknown>;
+				const lineHighlight = colors.lineHighlight;
+				if (state) colors.lineHighlight = colors.line;
+				let result: unknown;
+				try {
+					result = orig.apply(this, args);
+				} finally {
+					colors.lineHighlight = lineHighlight;
+				}
+
 				// A link to the active note is highlighted only if its other end is a connected
 				// note, so links to tags stay plain when tags are excluded.
 				const active = state?.connectedTo;
@@ -560,25 +557,6 @@ export class GraphPatcher {
 					!!active &&
 					((this.source.id === active && state.connected.has(this.target.id)) ||
 						(this.target.id === active && state.connected.has(this.source.id)));
-				// Obsidian colours links to a hovered note in its highlight colour. While the plugin
-				// is highlighting, hover only changes opacity, so hand it the plain line colour.
-				const colors = this.renderer.colors as unknown as Record<string, unknown>;
-				const lineHighlight = colors.lineHighlight;
-				if (state) colors.lineHighlight = colors.line;
-				// Links to the active note keep their usual strength whatever is hovered, so Obsidian
-				// draws them as if nothing were hovered. So are all links while a note is hovered
-				// outside the graph.
-				const r = this.renderer as unknown as { highlightNode: unknown; dragNode: unknown };
-				const savedHover = touchesActive || state?.calmHover ? [r.highlightNode, r.dragNode] : null;
-				if (savedHover) r.highlightNode = r.dragNode = null;
-				let result: unknown;
-				try {
-					result = orig.apply(this, args);
-				} finally {
-					colors.lineHighlight = lineHighlight;
-					if (savedHover) [r.highlightNode, r.dragNode] = savedHover;
-				}
-
 				// Highlighted links draw over other lines and nodes, so nothing breaks them up.
 				self.setRaised(this, touchesActive);
 				if (!state || !this.line) return result;
@@ -590,8 +568,7 @@ export class GraphPatcher {
 				};
 				let changed = false;
 
-				// Links to the active note are never dimmed, so a hover or search spotlight leaves them as they are.
-				if (style.dimLinks && !touchesActive) {
+				if (style.dimLinks) {
 					const factor = Math.min(nodeOpacity(state, this.source.id), nodeOpacity(state, this.target.id));
 					this.line.alpha *= factor;
 					if (this.arrow) this.arrow.alpha *= factor;
