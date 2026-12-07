@@ -401,11 +401,11 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 					),
 					this.page(
 						'Connected notes',
-						'Highlight the notes that are connected to the active note (outgoing links)',
+						'Highlight the notes that are linked to or from the active note',
 						[
 							this.toggle(
 								'Highlight connected notes',
-								'Highlight the notes linked to the active note (outgoing links)',
+								'Highlight the notes linked to or from the active note.',
 								'highlightConnected',
 							),
 							...this.roleRows('connected', 'notes linked to the active note', connectedOn),
