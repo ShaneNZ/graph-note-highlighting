@@ -1,14 +1,5 @@
-import { Keymap, Notice, Platform, Plugin, debounce, type WorkspaceLeaf } from 'obsidian';
-import {
-	hoverHighlight,
-	hoverTargetAt,
-	sameSet,
-	sameTarget,
-	visibleSearchResults,
-	type HoverHighlight,
-	type HoverTarget,
-} from './hover';
-import { computeState, withBoost, withLift } from './opacity';
+import { Keymap, Plugin, debounce, type WorkspaceLeaf } from 'obsidian';
+import { computeState } from './opacity';
 import { GraphPatcher, type StyleOptions } from './patches';
 import {
 	DEFAULT_SETTINGS,
@@ -17,8 +8,7 @@ import {
 	type GraphNoteHighlightingSettings,
 } from './settings';
 import { activeNotePath, collectSeeds, findOpenLeaf, isAttached, isFileLeaf, leafFilePath } from './tabs';
-import { graphPlugin, syncAllLocalGraphs, syncLocalGraph, type SyncParts } from './sync';
-import type { GraphNode, GraphRenderer, GraphState } from './types';
+import type { GraphRenderer } from './types';
 
 function hexToRgb(hex: string): number {
 	return parseInt(hex.replace('#', ''), 16);
@@ -82,16 +72,6 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 	private hoverRestores = new WeakMap<GraphRenderer, () => void>();
 	/** Tab headers tinted for the note under the pointer. */
 	private hoverTabs: HTMLElement[] = [];
-	/** The note or folder under the pointer in the file explorer or search results. */
-	private hover: HoverTarget | null = null;
-	/** Nodes given Obsidian's hover ring for a note hovered outside the graph. */
-	private focusNodes = new WeakMap<GraphRenderer, GraphNode>();
-	/** Local graph views already synced on opening, in automatic sync mode. */
-	private syncedViews = new WeakSet<object>();
-	/** Files in the search results while the search panel is on screen, or null. */
-	private searchIds: Set<string> | null = null;
-	/** Watchers on each search panel's results, keyed by the results element. */
-	private searchObservers = new Map<HTMLElement, MutationObserver>();
 
 	async onload() {
 		await this.loadSettings();
@@ -117,27 +97,9 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 		);
 		this.registerEvent(ws.on('file-open', this.refreshSoon));
 		this.registerEvent(ws.on('resize', this.refreshSoon));
-
-		// Hover needs a pointer, so there is nothing to watch on touch devices.
-		if (!Platform.isMobile) {
-			const watch = (doc: Document) => {
-				this.registerDomEvent(doc, 'mouseover', this.onPointerOver);
-				this.registerDomEvent(doc.documentElement, 'mouseleave', () => this.setHover(null));
-			};
-			watch(document);
-			this.registerEvent(ws.on('window-open', (win) => watch(win.doc)));
-		}
-
-		this.addCommand({
-			id: 'sync-local-graphs',
-			name: 'Sync global graph settings to local graphs',
-			callback: () => void this.syncNow(),
-		});
-
 		ws.onLayoutReady(() => {
 			const recent = ws.getMostRecentLeaf();
 			if (isFileLeaf(recent)) this.lastFileLeaf = recent;
-			this.watchGlobalGraph();
 			this.refresh();
 		});
 	}
@@ -151,11 +113,6 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 			.filter((r): r is GraphRenderer => r !== null);
 		for (const renderer of renderers) this.clickRestores.get(renderer)?.();
 		for (const renderer of renderers) this.hoverRestores.get(renderer)?.();
-		for (const renderer of renderers) this.setFocus(renderer, null);
-		this.autoSync.cancel();
-		this.searchChanged.cancel();
-		for (const observer of this.searchObservers.values()) observer.disconnect();
-		this.searchObservers.clear();
 		this.clearTabHover();
 		this.patcher.uninstall();
 		for (const renderer of renderers) renderer.changed();
@@ -204,7 +161,6 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 	async saveSettings(soon = false) {
 		this.updateStyle();
 		this.refresh();
-		this.autoSync();
 		if (soon) {
 			this.saveSoon();
 		} else {
@@ -263,8 +219,6 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 
 	/** Recompute every open graph. */
 	refresh() {
-		this.watchSearch();
-		this.searchIds = this.settings.highlightSearchResults ? visibleSearchResults(this.app) : null;
 		const live = new Set<GraphRenderer>();
 		for (const leaf of this.allGraphLeaves()) {
 			const renderer = this.renderer(leaf);
@@ -278,7 +232,6 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 			this.patchHover(renderer);
 			this.restyle(renderer);
 		}
-		this.syncNewLocalGraphs();
 	}
 
 	/** Recompute one graph from the current tab layout, then ask Obsidian to redraw it. */
@@ -298,10 +251,11 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 				)
 			: [];
 		const activePath = this.applies(renderer) ? activeNotePath(this.app, this.lastFileLeaf) : null;
-		let state: GraphState | undefined;
 		// With no open notes and no connected notes there is nothing to highlight, so leave the graph as Obsidian draws it.
 		if (seeds.length > 0 || (this.settings.highlightConnected && activePath)) {
-			state = computeState(renderer, seeds, {
+			this.patcher.states.set(
+				renderer,
+				computeState(renderer, seeds, {
 					maxHops: this.settings.maxHops,
 					minConnectedBrightness: this.settings.minConnectedBrightness,
 					// With fading off, no note drops below full opacity, so nodes, labels and links stay as drawn.
@@ -312,154 +266,12 @@ export default class GraphNoteHighlightingPlugin extends Plugin {
 					includeTags: this.settings.includeTags,
 					connectedShowNames: this.settings.connectedShowNames,
 					openShowNames: this.settings.openShowNames,
-				});
+				}),
+			);
+		} else {
+			this.patcher.states.delete(renderer);
 		}
-		// A note or folder hovered in the file explorer or search spotlights its notes in every graph.
-		const hover: HoverHighlight | null = this.hover
-			? hoverHighlight(renderer, this.hover, this.settings.hoverFolderTags, this.settings.hoverFolderShowNames)
-			: null;
-		const minOpacity = this.settings.fadeGraph ? this.settings.minOpacity : 1;
-		if (this.searchIds) {
-			// With search results on screen, the graph fades only to the usual minimum, without the
-			// fading that spreads out from highlighted notes: the results, anything hovered, and
-			// the active, connected and open notes show at full strength.
-			const ids = hover ? new Set([...this.searchIds, ...hover.ids]) : this.searchIds;
-			state = withBoost(state, ids, minOpacity);
-			if (hover?.focus) state.calmHover = true;
-		} else if (hover) {
-			// A hovered note, or a hovered folder's notes, light up; the rest of the graph doesn't change.
-			state = withLift(state, hover, minOpacity);
-		}
-		this.setFocus(renderer, hover?.focus ?? null);
-		if (state) this.patcher.states.set(renderer, state);
-		else this.patcher.states.delete(renderer);
 		renderer.changed();
-	}
-
-	/** Watch each search panel's results, so the graphs follow a new search. */
-	private watchSearch() {
-		for (const leaf of this.app.workspace.getLeavesOfType('search')) {
-			const el = (leaf.view as unknown as { dom?: { el?: HTMLElement } }).dom?.el;
-			if (!el || this.searchObservers.has(el)) continue;
-			const observer = new MutationObserver(() => this.searchChanged());
-			observer.observe(el, { childList: true, subtree: true });
-			this.searchObservers.set(el, observer);
-		}
-		// Let go of panels that have closed.
-		for (const [el, observer] of this.searchObservers) {
-			if (el.isConnected) continue;
-			observer.disconnect();
-			this.searchObservers.delete(el);
-		}
-	}
-
-	/** Restyle the graphs when the search results on screen change. */
-	private searchChanged = debounce(
-		() => {
-			const ids = this.settings.highlightSearchResults ? visibleSearchResults(this.app) : null;
-			if (!sameSet(ids, this.searchIds)) this.refresh();
-		},
-		150,
-		true,
-	);
-
-	private onPointerOver = (evt: MouseEvent) => {
-		const el = evt.target as Element | null;
-		const s = this.settings;
-		const target =
-			el && typeof el.closest === 'function'
-				? hoverTargetAt(this.app, el, { file: s.hoverFile, folder: s.hoverFolder, search: s.hoverSearch })
-				: null;
-		this.setHover(target);
-	};
-
-	private setHover(target: HoverTarget | null) {
-		if (sameTarget(target, this.hover)) return;
-		this.hover = target;
-		this.refresh();
-	}
-
-	/**
-	 * Give a note hovered outside the graph Obsidian's own hover ring, the one it draws
-	 * when the pointer is over the node, or take it away again.
-	 */
-	private setFocus(renderer: GraphRenderer, id: string | null) {
-		const r = renderer as unknown as { highlightNode: GraphNode | null };
-		const node = id ? (renderer.nodeLookup[id] ?? null) : null;
-		const mine = this.focusNodes.get(renderer);
-		if (node) {
-			r.highlightNode = node;
-			this.focusNodes.set(renderer, node);
-		} else if (mine) {
-			if (r.highlightNode === mine) r.highlightNode = null;
-			this.focusNodes.delete(renderer);
-		}
-	}
-
-	private syncParts(): SyncParts {
-		const s = this.settings;
-		return {
-			search: s.syncSearch,
-			filters: s.syncFilters,
-			groups: s.syncGroups,
-			display: s.syncDisplay,
-			forces: s.syncForces,
-		};
-	}
-
-	/** The command: copy the global graph's settings to every local graph now, in either sync mode. */
-	async syncNow() {
-		const total = this.app.workspace.getLeavesOfType('localgraph').length;
-		if (total === 0) {
-			new Notice('No local graphs are open.');
-			return;
-		}
-		const changed = await syncAllLocalGraphs(this.app, this.syncParts(), true);
-		new Notice(
-			changed > 0
-				? `Synced ${changed} local graph${changed === 1 ? '' : 's'} with the global graph.`
-				: 'Local graphs already match the global graph.',
-		);
-	}
-
-	/** In automatic mode, sync every loaded local graph. Runs after global graph or sync setting changes. */
-	private autoSync = debounce(
-		() => {
-			if (this.settings.syncMode !== 'auto') return;
-			for (const leaf of this.app.workspace.getLeavesOfType('localgraph')) syncLocalGraph(this.app, leaf, this.syncParts());
-		},
-		200,
-		true,
-	);
-
-	/** In automatic mode, sync each local graph once when it opens (or first loads after a restart). */
-	private syncNewLocalGraphs() {
-		if (this.settings.syncMode !== 'auto') return;
-		for (const leaf of this.app.workspace.getLeavesOfType('localgraph')) {
-			const view = leaf.view as unknown as { engine?: unknown };
-			if (!view.engine || this.syncedViews.has(view)) continue;
-			this.syncedViews.add(view);
-			syncLocalGraph(this.app, leaf, this.syncParts());
-		}
-	}
-
-	/** Find out when the global graph's settings change: Obsidian saves them through the Graph plugin. */
-	private watchGlobalGraph() {
-		const instance = graphPlugin(this.app);
-		const orig = instance?.saveOptions;
-		if (!instance || typeof orig !== 'function') return;
-		const own = Object.prototype.hasOwnProperty.call(instance, 'saveOptions');
-		const autoSync = this.autoSync;
-		const wrapped = function (this: unknown) {
-			orig.call(this);
-			autoSync();
-		};
-		instance.saveOptions = wrapped;
-		this.register(() => {
-			if (instance.saveOptions !== wrapped) return;
-			if (own) instance.saveOptions = orig;
-			else delete instance.saveOptions;
-		});
 	}
 
 	/**

@@ -115,9 +115,4 @@ export interface GraphState {
 	/** Nodes whose names show at every zoom level. */
 	labelled: Set<string>;
 	minOpacity: number;
-	/**
-	 * A note hovered outside the graph changes nothing but that note: every other node and
-	 * link is drawn as if nothing were hovered.
-	 */
-	calmHover?: boolean;
 }
