@@ -394,7 +394,7 @@ export class GraphNoteHighlightingSettingTab extends PluginSettingTab {
 							...this.roleRows('open', 'open notes', openOn),
 							{
 								name: 'Count as open',
-								desc: 'Which tabs count as open notes. With tabs in the active split, notes in other splits and popout windows don\'t count.',
+								desc: 'Which tabs count as open notes. Notes showing in other panes always count.',
 								visible: openOn,
 								control: {
 									type: 'dropdown',
